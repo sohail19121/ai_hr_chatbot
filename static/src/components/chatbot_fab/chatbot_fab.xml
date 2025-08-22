@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+    <template id="chatbot_window_template" name="AI Chatbot Window">
+        <div class="chatbot-window" t-att-data-user="state.currentChatUserId">
+            <!-- Header -->
+            <div class="chatbot-header">
+                <span t-esc="currentChatUserName"/>
+                <t t-if="state.viewableUsers.length > 1">
+                    <button class="user-list-btn o_ripple" t-on-click="toggleUserList" title="Switch Conversation">
+                        <i class="fa fa-users"/>
+                    </button>
+                </t>
+                <button class="close-btn" t-on-click="props.close">×</button>
+            </div>
+
+            <!-- User List Popover -->
+            <t t-if="state.isUserListVisible">
+                <div class="user-list-popover">
+                    <div class="user-list-header">
+                        <h5>Switch Conversation</h5>
+                        <button class="close-btn" t-on-click="toggleUserList">×</button>
+                    </div>
+                    <ul class="user-list">
+                        <t t-foreach="state.viewableUsers" t-as="user" t-key="user.id">
+                            <li t-att-class="user.id === state.currentChatUserId ? 'active' : ''"
+                                t-on-click="() => this.selectUser(user.id)">
+                                <t t-esc="user.name"/>
+                            </li>
+                        </t>
+                    </ul>
+                </div>
+            </t>
+
+            <!-- Messages -->
+            <div class="chatbot-messages" t-ref="message-list">
+                <t t-foreach="state.messages" t-as="message" t-key="message.id || message_index">
+                    <t t-if="message.type === 'date_separator'">
+                        <div class="date-separator">
+                            <span t-esc="message.content"/>
+                        </div>
+                    </t>
+                    <t t-else="">
+                        <div t-attf-class="chat-bubble {{ message.author }}">
+                            <t t-if="message.is_thinking">
+                                <div class="thinking-indicator">
+                                    <span></span><span></span><span></span>
+                                </div>
+                            </t>
+                            <t t-else="">
+                                <t t-if="message.format === 'markdown'">
+                                    <span t-out="message.content"/>
+                                </t>
+                                <t t-else="">
+                                    <span t-esc="message.content"/>
+                                </t>
+                            </t>
+                        </div>
+                    </t>
+                </t>
+            </div>
+
+            <!-- Footer -->
+            <div class="chatbot-footer">
+                <form class="chatbot-input-form" t-on-submit.prevent="sendMessage">
+                    <input 
+                        type="text" 
+                        class="chatbot-input o_input" 
+                        placeholder="Type your message..." 
+                        t-model="state.currentMessage"
+                        autocomplete="off"
+                        t-ref="input"
+                    />
+                    <button type="submit" class="send-btn o_ripple" aria-label="Send">
+                        <i class="fa fa-paper-plane"/>
+                    </button>
+                </form>
+            </div>
+        </div>
+    </template>
+</odoo>

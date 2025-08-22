@@ -1,0 +1,5 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_ai_hr_chatbot_user,ai.hr.chatbot.user,model_ai_hr_chatbot,,1,1,1,1
+access_ai_hr_chatbot_session,ai.hr.chatbot.session,model_ai_hr_chatbot_session,,1,1,1,1
+access_ai.hr.chatbot.message,ai.hr.chatbot.message,model_ai_hr_chatbot_message,,1,1,1,1
+access_ai.hr.chatbot.model,ai.hr.chatbot.model,model_ai_hr_chatbot_model,,1,1,1,1

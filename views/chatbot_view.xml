@@ -1,0 +1,27 @@
+<odoo>
+    <record id="view_form_ai_hr_chatbot" model="ir.ui.view">
+        <field name="name">ai.hr.chatbot.form</field>
+        <field name="model">ai.hr.chatbot</field>  <!-- ✅ Correct model -->
+        <field name="arch" type="xml">
+            <form string="AI HR Chatbot">
+                <group>
+                    <field name="question" placeholder="Ask about employees..."/>
+                    <button name="chatbot_ask" string="Ask" type="object" class="btn btn-primary"/>
+                    <field name="response" readonly="1"/>
+                </group>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_ai_hr_chatbot" model="ir.actions.act_window">
+        <field name="name">CSL HR Chatbot</field>
+        <field name="res_model">ai.hr.chatbot</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+    <menuitem id="menu_ai_chatbot"
+              name="AI Chatbot"
+              parent="hr.menu_hr_root"
+              action="action_ai_hr_chatbot"/>
+</odoo>
