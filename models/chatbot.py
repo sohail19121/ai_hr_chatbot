@@ -6,7 +6,7 @@
 from odoo import models, fields, api, _#type: ignore
 from odoo.exceptions import AccessError#type: ignore
 import requests
-import json
+import json,ast
 import calendar 
 import matplotlib
 matplotlib.use('Agg') # CRITICAL: Use non-interactive backend for server
@@ -40,7 +40,7 @@ class AIHRChatbot(models.Model):
         return "mistral-small-latest"
     
     def _is_hr_manager(self):
-        print("Checking if the current user is an HR Manager or Admin...")
+        print("Checking if the current user is an HR Manager or Admin.ssss..")
         print(f"Current User ID: {self.env.uid}")
         print(f"User Groups: {self.env.user.groups_id.mapped('name')}")
         print(f"User HR Manager Group: {self.env.user.has_group('hr.group_hr_manager')}")
@@ -247,18 +247,34 @@ class AIHRChatbot(models.Model):
         """
         Handles privileged user requests using conversational history for context.
         """
+        print("--- RUNNING LATEST VERSION OF _handle_admin_request ---") # Add this line
+        # --- ADD THIS NEW BLOCK AT THE TOP ---
+        # Quick check for simple greetings to reset the context.
+        simple_greetings = ['hi', 'hello', 'hey', 'good morning', 'good afternoon', 'good evening']
+        # We clean the input to match against the list (e.g., "hi!" becomes "hi")
+        if question.lower().strip().rstrip('.,?!') in simple_greetings:
+            return self.handle_greeting()
+        # --- END OF NEW BLOCK ---
+
         # --- 1. Fetch recent chat history to provide context ---
         history_messages = self.env['ai.hr.chatbot.message'].search(
             [('session_id', '=', session.id), ('id', '!=', self.env.context.get('last_message_id'))],
             order='create_date desc',
             limit=4
         )
-        history_str = "\n".join(
-            [f"{msg.author.capitalize()}: {msg.content}" for msg in reversed(history_messages)]
-        )
+        clean_history = []
+        for msg in reversed(history_messages):
+            # Use regex to strip HTML tags from the content
+            clean_content = re.sub(r'<.*?>', '', msg.content)
+            clean_history.append(f"{msg.author.capitalize()}: {clean_content}")
+        history_str = "\n".join(clean_history)
 
         # --- 2. Get intent, now with history for context ---
         intent_data = self._get_llm_intent_and_fields(question, history=history_str)
+       
+
+        intent = intent_data.get('intent')
+        print(f"--- DEBUG: AI Intent with History --- > {intent_data}")
         intent = intent_data.get('intent')
         print(f"--- DEBUG: AI Intent with History --- > {intent_data}")
 
@@ -267,6 +283,8 @@ class AIHRChatbot(models.Model):
         # ... (all the specific intent handlers like 'get_leave_report' remain the same)
         if intent == 'follow_up_request':
             response = self._handle_follow_up_request(session, intent_data)
+        elif intent == "greet":
+            response = "Hello! How can I help you with HR today?"
         elif intent == 'get_leave_report':
             response = self._handle_leave_report_query(intent_data)
         elif intent == 'get_attendance_report':
@@ -301,25 +319,27 @@ class AIHRChatbot(models.Model):
             response = self._handle_project_query(question, session, intent_data)
         elif intent == 'greeting':
             response = self.handle_greeting()
-        else: # Default to 'get_employee_data' logic
+        # [ADD THIS CORRECTED BLOCK]
+        # [REPLACE your old 'get_employee_data' block with THIS one]
+        elif intent == 'get_employee_data':
             scope = intent_data.get('scope')
+            
+            # If the AI explicitly says the scope is all employees, route to that function
             if scope == 'all_employees':
                 response = self._handle_all_employees_query(question, intent_data)
             else:
+                # Otherwise, proceed with the logic for a single employee
                 employee_name = intent_data.get('employee_name')
                 if not employee_name:
                     return self._format_text_as_html("I'm not sure who you're asking about. Please specify an employee's name.")
-                
-                # --- THIS IS THE MODIFIED LOGIC ---
+
+                # Find the employee and check for permissions
                 accessible_matches = None
                 if employee_name == 'self':
-                    # FIX: If the name is 'self', get the current employee directly.
                     accessible_matches = self._get_current_employee()
                     if not accessible_matches:
-                        # This case handles if the manager user doesn't have an associated employee record.
                         return self._format_text_as_html("I couldn't find an employee record linked to your user account.")
                 else:
-                    # Original logic for searching other employees
                     viewable_employees = self._get_viewable_employees()
                     all_employees_matched = self.env['hr.employee'].sudo().search([('name', 'ilike', employee_name)])
                     
@@ -330,8 +350,8 @@ class AIHRChatbot(models.Model):
 
                     if not accessible_matches:
                         return self._format_text_as_html(f"Sorry, you do not have permission to view information for '{escape(employee_name)}'.")
-                # --- END OF MODIFIED LOGIC ---
 
+                # For vague queries like "details of...", set the default fields to show
                 if intent_data.get('is_vague_query'):
                     intent_data['fields_to_retrieve'] = ['Work Email', 'Work Phone', 'Job Title', 'Department', 'Manager']
                 
@@ -339,7 +359,7 @@ class AIHRChatbot(models.Model):
                     response = self._initiate_disambiguation(session, question, accessible_matches, intent_data)
                 elif accessible_matches:
                     response = self._execute_single_employee_query(accessible_matches, question, intent_data)
-                else: # This 'else' might now be redundant but is safe to keep.
+                else:
                     response = self._format_text_as_html(f"Sorry, I couldn't find an employee named '{escape(employee_name)}' that you have access to.")
                     
         return response
@@ -1938,6 +1958,65 @@ class AIHRChatbot(models.Model):
             }
             
             return field_map
+    
+    # def _get_llm_intent_and_fields(self, user_input, history=None):
+    #     """
+    #     Prepares system prompt, adds chat history (only once),
+    #     and sends to n8n webhook via _make_llm_call.
+    #     Returns intent + fields.
+    #     """
+
+    #     # 🟢 Define system instructions
+    #     system_prompt = """
+    #     You are an expert HR assistant inside Odoo.
+    #     Your task is to analyze the user's query and return structured JSON.
+
+    #     ⚠️ RULES:
+    #     - Always return ONLY valid JSON.
+    #     - Do NOT add explanations, apologies, or extra text.
+    #     - Output MUST be valid JSON or nothing.
+
+    #     Output format:
+    #     {
+    #         "intent": "string",
+    #         "fields": {
+    #             "field_name": "value"
+    #         }
+    #     }
+
+    #     Supported intents:
+    #     "get_employee", "get_leave", "get_attendance",
+    #     "get_salary", "get_recruitment", "get_policy",
+    #     "greet", "goodbye", "unknown"
+    #     """
+
+
+    #     # 🟢 Append history only once
+    #     if history:
+    #         system_prompt += f"\nConversation history:\n{history}"
+
+    #     try:
+    #         _logger.info("SYSTEM PROMPT SENT TO N8N----->:\n%s", system_prompt)
+    #         _logger.info("USER INPUT SENT TO N8N------->:\n%s", user_input)
+
+    #         # Call webhook
+    #         parsed = self._make_llm_call(system_prompt, user_input)
+
+    #         # Validate response
+    #         if not isinstance(parsed, dict):
+    #             return {"intent": "unknown", "fields": {}}
+
+    #         parsed.setdefault("intent", "unknown")
+    #         parsed.setdefault("fields", {})
+
+    #         return parsed
+
+    #     except Exception as e:
+    #         _logger.error(f"LLM call failed in _get_llm_intent_and_fields: {e}")
+    #         return {"intent": "unknown", "fields": {}}
+
+            
+    
 
     # In ai_hr_chatbot.py, replace this function
 
@@ -2131,10 +2210,8 @@ class AIHRChatbot(models.Model):
 
         """
         
-        
-        
-        
         return self._make_llm_call(system_prompt, user_input)
+    
 
     def _get_llm_topic(self, user_input):
         """Topic-Based RAG for Employees: Asks the LLM to select a general topic."""
@@ -2153,6 +2230,8 @@ class AIHRChatbot(models.Model):
         Your JSON: {"topic": "contact_info", "employee_name": "Mohd Sohail"}
         """
         return self._make_llm_call(system_prompt, user_input)
+    
+
 
     def _make_llm_call(self, system_prompt, user_input):
         """Makes a request to the LLM with a self-correction retry mechanism."""
@@ -2182,6 +2261,66 @@ class AIHRChatbot(models.Model):
                     raise ValueError("LLM returned non-JSON response after multiple attempts.")
         
         raise ValueError("LLM failed to produce a valid response.")
+
+
+
+    # In your AIHRChatbot class, replace the old function with this new one
+
+    # def _make_llm_call(self, system_prompt, user_input):
+    #     """
+    #     Makes a request to the n8n workflow which then calls the LLM.
+    #     This keeps the API key secure and out of the Odoo code.
+    #     """
+    #     # PASTE YOUR N8N PRODUCTION WEBHOOK URL HERE
+    #     n8n_webhook_url = "https://csl123.app.n8n.cloud/webhook/ccff09c1-149a-40c4-ab97-10991562e732"
+
+    #     # This is the new data structure n8n expects
+    #     body = {
+    #         "system_prompt": system_prompt,
+    #         "user_input": user_input
+    #     }
+        
+    #     # Headers are simpler, no API key needed
+    #     headers = {"Content-Type": "application/json"}
+
+    #     for attempt in range(2):
+    #         try:
+    #             res = requests.post(n8n_webhook_url, headers=headers, json=body, timeout=30)
+    #             res.raise_for_status() # Raises an exception for bad status codes (4xx or 5xx)
+                
+    #             response_data = res.json()
+                
+    #             # Parse the response from our n8n 'Set' node
+    #             response_text = response_data.get('llm_response')
+          
+    #             if not response_text:
+    #                 _logger.warning(f"n8n did not return 'llm_response' on attempt {attempt + 1}. Raw response: '{response_data}'")
+    #                 continue # Retry if the response format is wrong
+
+    #             clean = response_text.strip()
+    #     # Fix common issues with escaped newlines
+    #             clean = clean.replace("\\n", "").replace("\n", "")
+
+    #             # The response from n8n is already a JSON object (from the LLM),
+    #             # so we can return it directly after parsing.
+    #             try:
+    #                 return json.loads(response_text)
+    #             except json.JSONDecodeError:
+    #                 return {
+    #                     "llm_response": response_text,
+    #                     "intent": "unknown"
+    #                 }
+                
+    #         except requests.RequestException as e:
+    #             _logger.error(f"Failed to connect to n8n webhook on attempt {attempt + 1}: {e}")
+    #             if attempt == 1: # If it's the last attempt
+    #                 raise
+    #         except json.JSONDecodeError as e:
+    #             _logger.warning(f"Failed to decode JSON from n8n on attempt {attempt + 1}: {e}. Raw response: '{res.text}'")
+    #             if attempt == 1:
+    #                 raise ValueError("n8n returned a non-JSON response after multiple attempts.")
+
+    #     raise ValueError("n8n workflow failed to produce a valid response after multiple attempts.")
 
     def _get_fields_for_topic(self, topic):
         """Maps a topic to a predefined list of fields for the employee flow."""
